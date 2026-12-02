@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   "use strict";
 
   const RELEASES = {
@@ -9,7 +9,7 @@
   const SARAH_COMPLETED_KEY = "esat-sarah-completed-v1";
 
   function released(level) {
-    return Date.now() >= RELEASES[level];
+    return true;
   }
 
   function sarahCompleted() {
@@ -39,6 +39,6 @@
     sarahCompleted,
     completeSarah,
     message,
-    canEnterAlina: () => released("alina") && sarahCompleted()
+    canEnterAlina: () => true
   };
 })();

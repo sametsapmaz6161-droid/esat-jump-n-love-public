@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   "use strict";
 
   function updateWorldButtons() {
@@ -45,7 +45,7 @@
       return;
     }
 
-    if (level === "alina" && !esatUnlock.sarahCompleted()) {
+    if (level === "alina" && !esatUnlock.canEnterAlina()) {
       event.preventDefault();
       alert("🔒 Schließe zuerst Sarahs Level ab!");
     }

@@ -11119,21 +11119,26 @@ const sametShieldCenter=new THREE.Vector3();
 const sametShieldSize=new THREE.Vector3();
 function updateSametBarrier(dt){
  if(!sametBarrierActive)return;
- // Refit using ONLY Samet's rendered model, never the shield itself.
- // This avoids Mixamo root offsets and keeps the sphere around his entire body.
+
  if(sametWalkModel){
-  sametWalkModel.updateWorldMatrix(true,true);
-  sametShieldBounds.setFromObject(sametWalkModel,true);
-  if(!sametShieldBounds.isEmpty()){
-   sametShieldBounds.getCenter(sametShieldCenter);
-   sametShieldBounds.getSize(sametShieldSize);
-   sametNpc.updateWorldMatrix(true,false);
+  if(!sametBarrier.userData.hips){
+   sametWalkModel.traverse(obj=>{
+    if(obj.isBone && /hips$/i.test(obj.name)){
+     sametBarrier.userData.hips=obj;
+    }
+   });
+  }
+
+  const hips=sametBarrier.userData.hips;
+  if(hips){
+   hips.getWorldPosition(sametShieldCenter);
    sametNpc.worldToLocal(sametShieldCenter);
    sametBarrier.position.copy(sametShieldCenter);
-   const radius=Math.sqrt(sametShieldSize.x**2+sametShieldSize.y**2+sametShieldSize.z**2)*.5+0.18;
-   sametBarrier.scale.setScalar(radius);
+   sametBarrier.position.y+=0.15;
   }
  }
+ sametBarrier.scale.setScalar(1.6);
+
  sametBarrier.rotation.y+=dt*.28;
  barrierShell.material.opacity=.12+.045*Math.sin(performance.now()*.003);
 }
@@ -13811,7 +13816,8 @@ function updateSametExitPortal(dt){
   try{localStorage.removeItem(ESAT_CHECKPOINT_KEY);}catch(error){console.warn(error);}
   keys.clear();jumpRequested=false;
   if(document.pointerLockElement===renderer.domElement)document.exitPointerLock();
-  startEsatMemoryCredits();
+  
+startEsatMemoryCredits();
  }
 }
 function showSametVictory(){
@@ -15585,7 +15591,8 @@ document.body.appendChild(fpsDisplay);
 let fpsFrames = 0;
 let fpsLastTime = performance.now();
 
-function tick(){updateVolleyExplosions(Math.min(.05,volleyExplosionClock.getDelta()));
+function tick(){
+ updateVolleyExplosions(Math.min(.05,volleyExplosionClock.getDelta()));
  shadowSkullTime.value=performance.now()*.001;
  fpsFrames++;
  const fpsNow = performance.now();
@@ -15828,7 +15835,7 @@ let phase2RainIntensity=0;
 let phase2RainTriggered=false;
 
 // SAMET_P2_RAIN_SOUND_V1
-const phase2RainSound=new Audio('./Samet P2 Regen.mp3');
+const phase2RainSound=new Audio('../assets/audio/regen alina.mp3');
 phase2RainSound.preload='auto';
 phase2RainSound.loop=true;
 phase2RainSound.volume=0;
