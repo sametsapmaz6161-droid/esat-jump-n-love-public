@@ -13065,12 +13065,12 @@ esatMemoryCredits.innerHTML = `
   height:100%;
   object-fit:contain;
   opacity:0;
-  transform:scale(1.055);
+  transform:scale(1);
   transition:opacity 1.35s ease,transform 9s linear;
 }
 #esatMemoryCredits .memory-photo.visible {
   opacity:1;
-  transform:scale(1);
+  transform:scale(1.055);
 }
 #esatMemoryCredits .memory-vignette {
   position:absolute;
@@ -13121,27 +13121,48 @@ const esatMemoryEnding =
 
 const esatMemoryImageFolder = './assets/erinnerungen/';
 
-function loadEsatMemoryPhoto(img,index) {
-  const base = esatMemoryImageFolder + 'Bild' + (index+1);
-  const formats = ['png','jpg','jpeg','webp'];
-  let attempt = 0;
+/* ESAT_MEMORY_IMAGE_FIX_V1 */
 
-  img.onerror = () => {
-    attempt++;
-    if(attempt < formats.length) {
-      img.src = base + '.' + formats[attempt];
-    } else {
+const esatMemoryPreloaded = new Map();
+
+function preloadEsatMemoryPhoto(index) {
+  if(index < 0 || index >= 13) return Promise.resolve(null);
+
+  if(!esatMemoryPreloaded.has(index)){
+    const promise = (async () => {
+      const base = esatMemoryImageFolder + 'Bild' + (index+1);
+
+      for(const format of ['png','jpg','jpeg','webp']){
+        const img = new Image();
+        img.src = base + '.' + format;
+
+        try {
+          await img.decode();
+          return img;
+        } catch(error) {}
+      }
+
       console.warn('[Erinnerungen] Bild fehlt:',base);
-    }
-  };
+      return null;
+    })();
 
-  img.src = base + '.' + formats[attempt];
+    esatMemoryPreloaded.set(index,promise);
+  }
+
+  return esatMemoryPreloaded.get(index);
 }
 
-function showEsatMemoryPhoto(index) {
+async function showEsatMemoryPhoto(index) {
   if(index === esatMemoryCreditsIndex) return;
 
   esatMemoryCreditsIndex = index;
+
+  const photo = await preloadEsatMemoryPhoto(index);
+
+  if(!photo ||
+     !esatMemoryCreditsActive ||
+     esatMemoryCreditsIndex !== index ||
+     esatMemoryEnding.classList.contains('visible')) return;
 
   const incoming =
     esatMemoryPhotos[1-esatMemoryCreditsFrame];
@@ -13149,23 +13170,37 @@ function showEsatMemoryPhoto(index) {
   const outgoing =
     esatMemoryPhotos[esatMemoryCreditsFrame];
 
-  incoming.classList.remove('visible');
   incoming.style.transition = 'none';
-  incoming.style.transform = 'scale(1.055)';
+  incoming.classList.remove('visible');
+  incoming.style.opacity = '0';
+  incoming.style.transform = 'scale(1)';
+  incoming.src = photo.src;
 
-  loadEsatMemoryPhoto(incoming,index);
+  try {
+    await incoming.decode();
+  } catch(error) {
+    return;
+  }
+
+  if(!esatMemoryCreditsActive ||
+     esatMemoryCreditsIndex !== index ||
+     esatMemoryEnding.classList.contains('visible')) return;
 
   void incoming.offsetWidth;
 
   incoming.style.transition =
     'opacity 1.35s ease,transform 9s linear';
 
+  incoming.style.removeProperty('opacity');
+  incoming.style.removeProperty('transform');
+
   incoming.classList.add('visible');
   outgoing.classList.remove('visible');
 
   esatMemoryCreditsFrame = 1-esatMemoryCreditsFrame;
-}
 
+  preloadEsatMemoryPhoto(index+1);
+}
 function updateEsatMemoryCredits() {
   if(!esatMemoryCreditsActive) return;
 
@@ -13361,6 +13396,8 @@ esatHomecomingMusic.addEventListener('ended', () => {
 // Testbutton: direkt zum Endportal nach Phase 2.
 
 const esatPortalTestButton = document.createElement('button');
+
+
 
 esatPortalTestButton.textContent =
   '🚪 Direkt zum Endportal';
