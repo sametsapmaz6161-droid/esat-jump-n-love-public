@@ -2834,6 +2834,34 @@ function stormSay(message){
  storm.taunt=message;storm.tauntTimer=155;
 }
 function updateStormLevel(){
+ if(storm&&(storm.stage==='lost'||hp<=0)){
+  storm.stage='lost';
+  hp=0;
+  p.vx=0;p.vy=0;
+  alinaFightMusic.pause();
+  storm.pendingMagicClicks=0;
+  storm.chargeActive=false;
+  storm.chargeReady=false;
+  mouseShootHeld=false;
+  keyboardShootHeld=false;
+
+  const retry=!!(keys.jump||keys.up||keys.w);
+
+  if(!storm.deathScreenShown){
+   storm.deathScreenShown=true;
+   storm.deathScreenAt=performance.now();
+   storm.retryArmed=false;
+   for(const key of Object.keys(keys))keys[key]=false;
+   return;
+  }
+
+  if(!retry)storm.retryArmed=true;
+
+  if(storm.retryArmed&&retry&&performance.now()-storm.deathScreenAt>=1000){
+   enterStormLevel();
+  }
+  return;
+ }
  if(storm&&storm.stage!=='fight'&&!alinaFightMusic.paused)alinaFightMusic.pause();
  if(!storm)return;
  storm.time++;storm.lightning=Math.max(0,storm.lightning-1);
@@ -3323,9 +3351,23 @@ function updateStormLevel(){
   storm.sametLeapY=FLOOR-58-75*Math.sin(Math.PI*t);
   if(t>=1){storm.portalScene='sametPortalEnd';storm.spellTimer=0;}
  }
- if(storm.portalScene==='sametPortalEnd')storm.spellTimer++;
+ if(storm.portalScene==='sametPortalEnd'){
+ storm.spellTimer++;
+ if(!storm.transition3DStarted){
+  storm.transition3DStarted=true;
+  const fade=document.createElement('div');
+  fade.id='storm3DTransition';
+  fade.style.cssText='position:fixed;inset:0;background:black;opacity:0;z-index:2147483647;pointer-events:all;transition:opacity 2s ease-in-out;';
+  document.body.appendChild(fade);
+  requestAnimationFrame(()=>{requestAnimationFrame(()=>{fade.style.opacity='1';});});
+  setTimeout(()=>{
+   try{localStorage.removeItem('esat3d_phase2_checkpoint_v1');}catch(error){console.warn(error);}
+   window.location.href='./sturmwelt-3d/esat-3d-test.html';
+  },2500);
+ }
+}
  if(storm.portalScene==='sametStole'){p.vx=0;p.dir=1;}
- if(storm.stage==='lost'&&(keys.jump||keys.up||keys.w)){enterStormLevel();return;}
+ if(storm.stage==='lost')return;
  frame++;
 }
 const stormChestMusic=new Audio('assets/audio/Wind Waker Treasure Chest.mp3');
@@ -5396,7 +5438,7 @@ function draw(){
  g.fillStyle='#10071f';g.fillRect(0,0,W,H);
  return;
 }
-if(mode==='storm'){drawStormLevel();return;}if(mode==='jessica'||mode==='jessicaPause'||(mode==='dead'&&bossCheckpoint==='jessica'&&jessicaLevel)){drawJessicaLevel();if(mode==='dead')drawGameOverOverlay();return;}if(arenaWall||honeyCameraLocked)cam=BOSS_ARENA_CAMERA_X;else if(secondBossWall||hopeCameraLocked)cam=SECOND_ARENA_LEFT;else if(thirdBossPlaceholder&&(thirdBossPlaceholder.intro||thirdBossPlaceholder.active||thirdBossPlaceholder.realmPhase))cam=THIRD_ARENA_LEFT;else if(winstonPeachGateActive)cam=7950;if(mode==='win'){winClock++;if(shake>0)shake--;for(const z of particles){z.x+=z.vx;z.y+=z.vy;z.vy+=.12;z.t--}particles=particles.filter(z=>z.t>0)}if(mode==='menu'){bg();r(0,0,W,H,'#1a0c2c99');for(let i=0;i<45;i++)r(i*73%W,i*47%H,3,3,'#f3a8db');text("Jump ’n’ Love",320,100,30,'#ffd27a','center');text('DAS GEHEIMNISVOLLE KANINCHENREICH',320,145,17,'#f7afca','center');;drawJessicaBunnyButton();if(mode!=='menu')return;const menuTime=performance.now();const menuRabbitX=-35+((menuTime*0.065)%(W+75));drawRabbit(menuRabbitX,269,1,menuTime/70);const secondRabbitTime=menuTime-2000;if(secondRabbitTime>=0){const secondRabbitX=W+35-((secondRabbitTime*0.065)%(W+75));drawRabbit(secondRabbitX,304,-1,secondRabbitTime/70);}if(jessicaBunnyClickAt){const fade=Math.min(1,Math.max(0,(menuTime-jessicaBunnyClickAt-760)/720));if(fade>0){g.save();g.fillStyle='rgba(21,7,33,'+(fade*fade)+')';g.fillRect(0,0,W,H);g.restore();}}return}cam=releaseHoneyCamera(cam);bg();if(finalPathActive())cam=Math.min(cam,FINAL_PATH_END-W);g.save();g.translate(-Math.floor(cam)+(shake?Math.round((Math.random()-.5)*shake):0),(shake?Math.round((Math.random()-.5)*shake):0));
+if(mode==='storm'){drawStormLevel();if(storm.stage==='lost'||hp<=0)drawGameOverOverlay();return;}if(mode==='jessica'||mode==='jessicaPause'||(mode==='dead'&&bossCheckpoint==='jessica'&&jessicaLevel)){drawJessicaLevel();if(mode==='dead')drawGameOverOverlay();return;}if(arenaWall||honeyCameraLocked)cam=BOSS_ARENA_CAMERA_X;else if(secondBossWall||hopeCameraLocked)cam=SECOND_ARENA_LEFT;else if(thirdBossPlaceholder&&(thirdBossPlaceholder.intro||thirdBossPlaceholder.active||thirdBossPlaceholder.realmPhase))cam=THIRD_ARENA_LEFT;else if(winstonPeachGateActive)cam=7950;if(mode==='win'){winClock++;if(shake>0)shake--;for(const z of particles){z.x+=z.vx;z.y+=z.vy;z.vy+=.12;z.t--}particles=particles.filter(z=>z.t>0)}if(mode==='menu'){bg();r(0,0,W,H,'#1a0c2c99');for(let i=0;i<45;i++)r(i*73%W,i*47%H,3,3,'#f3a8db');text("Jump ’n’ Love",320,100,30,'#ffd27a','center');text('DAS GEHEIMNISVOLLE KANINCHENREICH',320,145,17,'#f7afca','center');;drawJessicaBunnyButton();if(mode!=='menu')return;const menuTime=performance.now();const menuRabbitX=-35+((menuTime*0.065)%(W+75));drawRabbit(menuRabbitX,269,1,menuTime/70);const secondRabbitTime=menuTime-2000;if(secondRabbitTime>=0){const secondRabbitX=W+35-((secondRabbitTime*0.065)%(W+75));drawRabbit(secondRabbitX,304,-1,secondRabbitTime/70);}if(jessicaBunnyClickAt){const fade=Math.min(1,Math.max(0,(menuTime-jessicaBunnyClickAt-760)/720));if(fade>0){g.save();g.fillStyle='rgba(21,7,33,'+(fade*fade)+')';g.fillRect(0,0,W,H);g.restore();}}return}cam=releaseHoneyCamera(cam);bg();if(finalPathActive())cam=Math.min(cam,FINAL_PATH_END-W);g.save();g.translate(-Math.floor(cam)+(shake?Math.round((Math.random()-.5)*shake):0),(shake?Math.round((Math.random()-.5)*shake):0));
  // Newly extended approach to Jessica's arena (throne sequence reserved for later).
  for(let j=0;j<6;j++){const xx=1950+j*170;g.fillStyle='#613057';g.fillRect(xx,FLOOR-7,12,7);g.fillStyle='#f59aca';g.fillRect(xx+2,FLOOR-11,8,4);}
 for(let pl of platforms){r(pl.x,pl.y,pl.w,pl.h,'#51304b');r(pl.x,pl.y,pl.w,4,'#b9e76c');r(pl.x,pl.y+4,pl.w,5,'#6d9243');for(let x=pl.x+7;x<pl.x+pl.w;x+=23){r(x,pl.y+11,13,6,'#75465a');r(x+7,pl.y+17,9,5,'#39233b');r(x+5,pl.y-3,3,3,'#e0f28a')}}for(let item of pickups)if(!infiniteAmmo&&!item.taken)drawCarrot(item.x,item.y);secondArenaDraw();
