@@ -3999,7 +3999,7 @@ function updateEarthImpact(dt){
    p.mesh.rotation.x+=dt*5;p.mesh.rotation.z+=dt*4;
    p.mesh.scale.setScalar(Math.max(.001,1-t));
   }
-  if(t>=1){scene.remove(fx.group);fx.ringMaterial.dispose();fx.innerMaterial.dispose();for(const c of fx.columns)c.material.dispose();earthImpactEffects.splice(i,1);}
+  if(t>=1){scene.remove(fx.group);fx.group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});fx.ringMaterial.dispose();fx.innerMaterial.dispose();for(const c of fx.columns)c.material.dispose();earthImpactEffects.splice(i,1);}
  }
 }
 // Lightweight cinematic takeoff: two ground shock rings and one instanced particle burst.
@@ -4042,7 +4042,7 @@ function updateEarthLaunch(dt){
   }
   fx.mesh.instanceMatrix.needsUpdate=true;
   if(t>=1){
-   scene.remove(fx.group);fx.geometry.dispose();fx.material.dispose();
+   scene.remove(fx.group);fx.mesh.dispose();fx.geometry.dispose();fx.material.dispose();
    for(const ring of fx.rings){ring.mesh.geometry.dispose();ring.mat.dispose();}
    earthLaunchFx.splice(i,1);
   }
@@ -4147,6 +4147,10 @@ function updateEarthbreak(dt){
    const fx=p.instanced,fade=Math.max(0,1-p.age/p.life);
    for(let j=0;j<fx.shards.length;j++){
     const v=fx.shards[j],t=p.age-v.delay,visible=t>0&&t<1.45;
+
+     // ESAT_Q_PARTICLE_OPTIMIZATION_V1
+     if(!visible && v.hiddenUpdated)continue;
+     v.hiddenUpdated=!visible;
     fx.dummy.position.set(v.x,visible?Math.max(.05,v.speed*t-5*t*t):-.5,v.z);
     fx.dummy.rotation.set(t*v.spin,v.angle+t*v.spin*.6,t*v.spin*.4);
     fx.dummy.scale.setScalar(visible?Math.max(.001,v.scale*fade):.001);
@@ -4154,8 +4158,8 @@ function updateEarthbreak(dt){
    }
    fx.shardMesh.instanceMatrix.needsUpdate=true;
    if(p.age>=p.life){
-    for(const mesh of fx.crackMeshes)scene.remove(mesh);
-    scene.remove(fx.shardMesh);fx.crackGeo.dispose();fx.shardGeo.dispose();
+    for(const mesh of fx.crackMeshes){scene.remove(mesh);mesh.dispose();}
+    scene.remove(fx.shardMesh);fx.shardMesh.dispose();fx.crackGeo.dispose();fx.shardGeo.dispose();
     earthbreakPieces.splice(i,1);
    }
    continue;
@@ -5569,7 +5573,7 @@ function createSametP2FireCrescent(){
  const heel=sametP2HeelPosition();if(!heel)return null;
  const root=new THREE.Group();scene.add(root);
  const blade=new THREE.Group();root.add(blade);
- const light=new THREE.PointLight(0xff691b,6.5,22,1.5);light.position.copy(heel);scene.add(light);
+ const light=new THREE.PointLight(0xff691b,6.5,22,1.5);light.visible=false;light.position.copy(heel);scene.add(light);
  // Soft volumetric-looking fire sheets: shader noise, no rigid ring or triangle spikes.
  const fireMaterial=(depth,opacity)=>new THREE.ShaderMaterial({
   uniforms:{uTime:{value:0},uOpacity:{value:opacity},uDepth:{value:depth}},
@@ -5664,7 +5668,7 @@ function updateSametP2KickWave(dt){
  }else{
   fx.flight+=step;
   const previousPosition=fx.position.clone();
-  fx.position.addScaledVector(fx.direction,step*29);
+  fx.position.addScaledVector(fx.direction,step*43.5);
 
  const shieldImpact=wideShieldImpact(
   previousPosition,fx.position,fx.direction,3.5
@@ -5688,7 +5692,7 @@ function updateSametP2KickWave(dt){
    );
 
    const lateralDistance=Math.abs(relative.dot(side));
-   const travelDistance=step*29;
+   const travelDistance=step*43.5;
 
    const touching=
     forwardDistance>=-0.65&&
@@ -5729,7 +5733,7 @@ function updateSametP2KickWave(dt){
   const scale=p.smoke?1+(1-k)*1.7:Math.max(.2,k);
   p.mesh.scale.set(scale,scale,1);
  }
- if((fx.detached&&fx.flight>3.1)||(!fx.detached&&!sametPhase2Attack7Active))clearSametP2KickWave();
+ if((fx.detached&&fx.flight>(3.1/1.5))||(!fx.detached&&!sametPhase2Attack7Active))clearSametP2KickWave();
 }
 function stopSametPhase2Attack7(){sametPhase2Attack7Active=false;if(sametPhase2Attack7Action)sametPhase2Attack7Action.stop();}
 // SAMET_P2_ATTACK7_SOUND_V1
@@ -5863,7 +5867,7 @@ function startSametDropkickFire(){
   group.add(sprite);
   flames.push({sprite,seed:Math.random()*Math.PI*2,radius:.35+Math.random()*.85,speed:.7+Math.random()*1.5});
  }
- const light=new THREE.PointLight(0xff8a24,15,24,1.5);group.add(light);
+ const light=new THREE.PointLight(0xff8a24,15,24,1.5);light.visible=false;group.add(light);
  const trail=[];
  for(let i=0;i<100;i++){
   const material=new THREE.SpriteMaterial({map:sametDropkickTongueTexture,color:i%5===0?0xffdd73:0xf64b0b,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending});
@@ -6646,9 +6650,26 @@ function restoreEsatPhase2Checkpoint(){
 
  sametPhase2IdleModel.position.fromArray(cp.idlePosition);
  sametPhase2IdleModel.rotation.y=cp.idleRotation;
+ sametPhase2IdleAligned=true;
 
- cameraYaw=cp.cameraYaw;
- cameraPitch=cp.cameraPitch;
+  // ESAT_RESPAWN_CAMERA_FIX_V1
+ const respawnDirection=new THREE.Vector3()
+  .subVectors(sametNpc.position,player.position);
+ respawnDirection.y=0;
+
+ if(respawnDirection.lengthSq()>.0001){
+  cameraYaw=Math.atan2(
+   -respawnDirection.x,-respawnDirection.z
+  );
+  facing=Math.atan2(
+   respawnDirection.x,respawnDirection.z
+  )+modelFacingOffset;
+  player.rotation.y=facing;
+ }else{
+  cameraYaw=cp.cameraYaw;
+ }
+
+ cameraPitch=0.08;
 
  player.updateMatrixWorld(true);
  sametNpc.updateMatrixWorld(true);
@@ -6664,7 +6685,7 @@ function restoreEsatPhase2Checkpoint(){
  jumpRequested=false;
 
  stopEsatIntroMusic();
- revealEsatStartup();
+ 
  revealSametBossHud();
 
  syncSametBossTitle();
@@ -6680,14 +6701,22 @@ function restoreEsatPhase2Checkpoint(){
  sametPhase2DialogueTypeTime=
   sametPhase2DialogueLines[sametPhase2DialogueIndex].text.length;
 
- advanceSametPhase2Dialogue();
+ advanceSametPhase2Dialogue(true);
+
+ // ESAT_PHASE2_RESPAWN_POSE_FIX_V1
+ if(sametPhase2BackflipActive){
+  sametPhase2BackflipMixer.update(0);
+ }
+ sametNpc.updateMatrixWorld(true);
+ applySametPhase2ModelVisibility();
+ revealEsatStartup();
 
  console.info('[Checkpoint] Phase 2 wiederhergestellt');
 
  return true;
 }
 
-function advanceSametPhase2Dialogue(){
+function advanceSametPhase2Dialogue(restoringCheckpoint=false){
  if(!sametPhase2CutsceneActive)return false;
  const currentLine=sametPhase2DialogueLines[sametPhase2DialogueIndex];
  if(sametPhase2DialogueTypeTime<currentLine.text.length){
@@ -6704,7 +6733,7 @@ function advanceSametPhase2Dialogue(){
    // Restore Esat's normal controls before Samet begins the backflip.
    setSametPhase2DialogueHudHidden(false);
    keys.clear();jumpRequested=false;
-   if(sametPhase1Dying&&sametPhase2DirectCombat){
+   if(!restoringCheckpoint&&sametPhase1Dying&&sametPhase2DirectCombat){
     saveEsatPhase2Checkpoint();
    }
    sametPhase2BackflipActive=true;
@@ -6975,8 +7004,20 @@ if(sametPhase2DeathActive&&sametPhase2DeathMixer&&!sametTestPaused){
   // the real jump height; do not move the whole model to the mesh bounding box.
   sametPhase2BackflipModel.position.y=sametPhase2BackflipGroundY;
   if(sametPhase2BackflipTime>=sametPhase2BackflipDuration){
-   sametPhase2BackflipActive=false;
-   sametPhase2BackflipAction.stop();
+    // ESAT_BACKFLIP_IDLE_TRANSITION_FIX_V1
+ sametPhase2BackflipModel.visible=false;
+
+ if(sametPhase2IdleAction && sametPhase2IdleMixer){
+  sametPhase2IdleAction.reset();
+  sametPhase2IdleAction.enabled=true;
+  sametPhase2IdleAction.paused=false;
+  sametPhase2IdleAction.play();
+  sametPhase2IdleMixer.update(0);
+  sametPhase2IdleModel.updateMatrixWorld(true);
+ }
+
+ sametPhase2BackflipActive=false;
+ sametPhase2BackflipAction.stop();
 
    // ESAT_FULL_HEALTH_AFTER_BACKFLIP_V2
    if(sametPhase1Dying && !esatDying){
@@ -6988,7 +7029,12 @@ if(sametPhase2DeathActive&&sametPhase2DeathMixer&&!sametTestPaused){
    sametPhase2CutsceneActive=false;
    dialogueActive=false;
    dialogueBox.style.display='none';
-   keys.clear();jumpRequested=false;
+    for(const key of keys){
+  if(!['w','a','s','d','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
+   keys.delete(key);
+  }
+ }
+ jumpRequested=false;
    setSametPhase2DialogueHudHidden(false);
   }
   applySametPhase2ModelVisibility();
@@ -9801,12 +9847,101 @@ const sametShurikenEdge=new THREE.MeshBasicMaterial({color:0xff244b,transparent:
 const sametShurikenCore=new THREE.MeshBasicMaterial({color:0xffd0df,blending:THREE.AdditiveBlending,depthWrite:false});
 let sametShuriken=null,sametShurikenTriggered=false;
 let sametPhase2SecondShuriken=null;
+
+// ESAT_SHURIKEN_MEMORY_FIX_V1
+function disposeSametShurikenRoot(e){
+ const root=e.root;
+ sametShurikenGroup.remove(root);
+
+ const activeGeometries=new Set();
+ const activeMaterials=new Set([
+  sametShurikenMetal,
+  sametShurikenEdge,
+  sametShurikenCore
+ ]);
+
+ sametShurikenGroup.traverse(obj=>{
+  if(obj.geometry){
+   activeGeometries.add(obj.geometry);
+  }
+  if(obj.material){
+   for(const mat of [].concat(obj.material)){
+    activeMaterials.add(mat);
+   }
+  }
+ });
+
+ const geometries=new Set();
+ const materials=new Set();
+
+ root.traverse(obj=>{
+  if(obj.geometry){
+   geometries.add(obj.geometry);
+  }
+  if(obj.material){
+   for(const mat of [].concat(obj.material)){
+    materials.add(mat);
+   }
+  }
+ });
+
+ for(const geometry of geometries){
+  if(!activeGeometries.has(geometry)){
+   geometry.dispose();
+  }
+ }
+
+ for(const material of materials){
+  if(!activeMaterials.has(material)){
+   material.dispose();
+  }
+ }
+}
+
+
+// ESAT_SHURIKEN_PARTICLE_POOL_V1
+const shurikenTrailPool=[];
+const shurikenTrailGeometry=new THREE.TetrahedronGeometry(1);
+
+function acquireShurikenTrail(){
+ const size=0.09+Math.random()*0.11;
+ const color=Math.random()>0.25?0xff244d:0x380009;
+
+ const p=shurikenTrailPool.pop()||
+  new THREE.Mesh(
+   shurikenTrailGeometry,
+   new THREE.MeshBasicMaterial({
+    transparent:true,
+    opacity:0.85,
+    depthWrite:false,
+    blending:THREE.AdditiveBlending
+   })
+  );
+
+ p.material.color.setHex(color);
+ p.material.opacity=0.85;
+ p.scale.setScalar(size);
+ p.visible=true;
+ return p;
+}
+
+function releaseShurikenTrail(p){
+ sametShurikenGroup.remove(p);
+ p.visible=false;
+
+ if(shurikenTrailPool.length<92){
+  shurikenTrailPool.push(p);
+ }else{
+  p.material.dispose();
+ }
+}
+
 function clearSametShuriken(){
  if(sametShuriken && !sametShuriken.phase2){
   sametP1ShurikenRotation.pause();
   sametP1ShurikenRotation.currentTime=0;
  }
- for(const e of [sametShuriken,sametPhase2SecondShuriken]){if(!e)continue;for(const p of e.trails){sametShurikenGroup.remove(p);p.geometry.dispose();p.material.dispose();}sametShurikenGroup.remove(e.root);}
+ for(const e of [sametShuriken,sametPhase2SecondShuriken]){if(!e)continue;for(const p of e.trails){releaseShurikenTrail(p);}disposeSametShurikenRoot(e);}
  sametShuriken=null;sametPhase2SecondShuriken=null;
 }
 // SAMET_P1_SHURIKEN_SOUND_V1
@@ -9845,7 +9980,7 @@ function startSametShuriken(phase2=false){
   rotor.add(blade);
  }
  const hub=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.09,10,32),sametShurikenCore);rotor.add(hub);
- const glow=new THREE.PointLight(0xff1642,5,9,2);root.add(glow);
+ const glow=new THREE.PointLight(0xff1642,5,9,2);glow.visible=false;root.add(glow);
  const aura=new THREE.Mesh(new THREE.TorusGeometry(1.32,0.035,8,64),sametShurikenEdge);rotor.add(aura);
  const origin=sametNpc.localToWorld(new THREE.Vector3(0,phase2?6.25:3.25,0.2));
  const target=player.position.clone();target.y=1.25;
@@ -9879,13 +10014,11 @@ function blockSametShuriken(e,previous){
  magicShake=Math.max(magicShake,0.18);
 
  for(const p of e.trails){
-  sametShurikenGroup.remove(p);
-  p.geometry.dispose();
-  p.material.dispose();
+  releaseShurikenTrail(p);
  }
 
  e.trails.length=0;
- sametShurikenGroup.remove(e.root);
+ disposeSametShurikenRoot(e);
 
  if(e===sametShuriken)sametShuriken=null;
  if(e===sametPhase2SecondShuriken)sametPhase2SecondShuriken=null;
@@ -10043,8 +10176,8 @@ function updateSingleSametShuriken(e,dt){
  }else if(e.phase==='dissolve'){
   e.root.scale.setScalar(Math.max(0.001,1-e.elapsed/0.28));
   if(e.elapsed>=0.28){
-   for(const p of e.trails){sametShurikenGroup.remove(p);p.geometry.dispose();p.material.dispose();}
-   sametShurikenGroup.remove(e.root);
+   for(const p of e.trails){releaseShurikenTrail(p);}
+   disposeSametShurikenRoot(e);
    if(e===sametShuriken)sametShuriken=null;
    if(e===sametPhase2SecondShuriken)sametPhase2SecondShuriken=null;
    return;
@@ -10054,15 +10187,15 @@ function updateSingleSametShuriken(e,dt){
  e.rotor.rotation.z+=step*(e.phase==='turn'?23:38);
  if(e.phase==='overhead'||e.phase==='out'||e.phase==='return'){
   // Short-lived glowing streaks; capped for performance.
-  const trail=new THREE.Mesh(new THREE.TetrahedronGeometry(0.09+Math.random()*0.11),new THREE.MeshBasicMaterial({color:Math.random()>0.25?0xff244d:0x380009,transparent:true,opacity:0.85,depthWrite:false,blending:THREE.AdditiveBlending}));
+  const trail=acquireShurikenTrail();
   trail.position.copy(e.root.position).add(new THREE.Vector3((Math.random()-.5)*1.5,(Math.random()-.5)*1.5,(Math.random()-.5)*0.35));
   sametShurikenGroup.add(trail);e.trails.push(trail);
  }
  for(let i=e.trails.length-1;i>=0;i--){
   const p=e.trails[i];p.material.opacity-=step*2.6;p.scale.multiplyScalar(Math.max(0.01,1-step*1.8));
-  if(p.material.opacity<=0){sametShurikenGroup.remove(p);p.material.dispose();e.trails.splice(i,1);}
+  if(p.material.opacity<=0){releaseShurikenTrail(p);e.trails.splice(i,1);}
  }
- while(e.trails.length>45){const p=e.trails.shift();sametShurikenGroup.remove(p);p.material.dispose();}
+ while(e.trails.length>45){const p=e.trails.shift();releaseShurikenTrail(p);}
 }
 
 // Cinematic ultimate clash: layered plasma, spiral lightning, collision shockwaves and camera cuts.
@@ -10119,7 +10252,19 @@ function beginUltimateClash(shot){
  // Preserve BOTH original ultimate projectile models and their existing shaders.
  const blueOrb=shot.orb,redOrb=sametUltimate.root;
  const a=blueOrb.position.clone(),b=redOrb.position.clone();
+  // ESAT_CLASH_DIRECTION_FIX_V1
  const axis=b.clone().sub(a).normalize();
+ const fighterDirection=sametNpc.position.clone()
+  .sub(player.position).setY(0);
+
+ if(fighterDirection.lengthSq()>.001){
+  fighterDirection.normalize();
+
+  const verticalTilt=axis.y;
+  axis.copy(fighterDirection);
+  axis.y=verticalTilt;
+  axis.normalize();
+ }
  if(axis.lengthSq()<.001)axis.copy(sametNpc.position).sub(player.position).normalize();
  const midpoint=a.clone().add(b).multiplyScalar(.5);
 
@@ -10288,11 +10433,11 @@ midpoint.y=Math.max(
   const ring=new THREE.Mesh(new THREE.RingGeometry(.94,1.04,64),mat(i===1?0xff3b78:0x9cfaff,.55));
   shockwaves.push(ring);
  }
- const light=new THREE.PointLight(0xa9edff,16,38,2);collision.add(light);
+ const light=new THREE.PointLight(0xa9edff,16,38,2);light.visible=false;collision.add(light);
  // Only the two original energy orbs remain visible. No trailing beams,
  // cylinders, filament lines or electrical streaks.
- const blueLight=new THREE.PointLight(0x168dff,11,28,2);
- const redLight=new THREE.PointLight(0xff164e,11,28,2);
+ const blueLight=new THREE.PointLight(0x168dff,11,28,2);blueLight.visible=false;
+ const redLight=new THREE.PointLight(0xff164e,11,28,2);redLight.visible=false;
  root.add(blueLight,redLight);
  clashCameraYaw=0;clashCameraPitch=0.16;
  ultimateClash={a:blueOrigin,b:redOrigin,axis,root,blueOrb,redOrb,blueScale,redScale,collision,glow,inner,rings,arcs,shockwaves,light,blueLight,redLight,p:.5,t:0,presses:0,finish:null};
@@ -11166,7 +11311,7 @@ function updateUltimateClash(dt){
     sametFinalUltimateWon=true;sametHP=0;updateCombatHealth();
     // The final clash victory transitions to the dedicated death animation.
     playSametPhase2Death();
-   }else if(won)damageSamet(85);else damageEsat(90,'phase2Ultimate');
+   }else if(won)damageSamet(130);else damageEsat(90,'phase2Ultimate');
    return;
   }
  }else{
@@ -11629,7 +11774,7 @@ function decorateDivineVolley(orb){
 
  const light=new THREE.PointLight(
   0x950000,2,7,2
- );
+ );light.visible=false;
 
  sametVolleyGroup.add(light);
 
@@ -11799,7 +11944,7 @@ function spawnVolleyExplosion(position,power){
   35*strength,
   22,
   2
- );
+ );light.visible=false;
 
  root.add(light);
 
@@ -12214,7 +12359,14 @@ function clearSametUltimate(){
  if(ultimateClash)clearUltimateClash();
  if(!sametUltimate)return;
  sametUltimateGroup.remove(sametUltimate.root);
- sametUltimate.root.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material&&o.material!==sametUltimateCoreMat)o.material.dispose();});
+ sametUltimate.root.traverse(o=>{
+ if(o.geometry&&!scene.userData.sametUltimateOrbitGeometries?.includes(o.geometry)){
+  o.geometry.dispose();
+ }
+ if(o.material&&o.material!==sametUltimateCoreMat){
+  o.material.dispose();
+ }
+});
  sametUltimate=null;
 }
 function startSametUltimate(phase2=false){
@@ -12231,10 +12383,7 @@ function startSametUltimate(phase2=false){
  for(let i=0;i<72;i++){
   const orbit=new THREE.Group();root.add(orbit);
   orbit.rotation.set(i*0.49+0.22,i*0.91,i*0.67);
-  const points=[];
-  for(let j=0;j<=128;j++){const a=j*Math.PI*2/128;points.push(new THREE.Vector3(Math.cos(a)*1.04,Math.sin(a)*0.83,0));}
-  const curve=new THREE.CatmullRomCurve3(points,true);
-  const path=new THREE.Mesh(new THREE.TubeGeometry(curve,128,0.0011+(i%4)*0.00035,4,true),
+  const path=new THREE.Mesh(scene.userData.sametUltimateOrbitGeometries[i%4],
    new THREE.MeshBasicMaterial({color:i%3===0?0xff799d:i%3===1?0xff244f:0xffb6c9,transparent:true,opacity:0.32,depthWrite:false,blending:THREE.AdditiveBlending,depthTest:false}));
   path.renderOrder=12;orbit.add(path);
   const electron=new THREE.Mesh(new THREE.SphereGeometry(0.012,6,4),
@@ -12261,7 +12410,7 @@ function startSametUltimate(phase2=false){
   p.userData.dist=12+Math.random()*20;p.userData.seed=Math.random()*6.28;
   root.add(p);particles.push(p);
  }
- const light=new THREE.PointLight(0xff1040,9,24,2);root.add(light);
+ const light=new THREE.PointLight(0xff1040,9,24,2);light.visible=false;root.add(light);
  const pos=sametNpc.localToWorld(new THREE.Vector3(0,18,0.85));
  root.position.copy(pos);
  sametUltimate={root,core,rings,particles,atomOrbits,atomElectrons,innerSpecks,light,elapsed:0,phase:'charge',start:pos.clone(),target:null,velocity:null,flight:0,hit:false,hand:null,handLast:null,handPush:0,handPeak:0,phase2};
@@ -12733,6 +12882,394 @@ Promise.all([
  locomotion.idle.model.visible=true;
  currentMode='idle';
  locomotion.idle.action.paused=false;
+ // ESAT_Q_SHADER_WARMUP_V1_START
+ {
+  const warmupGroup=new THREE.Group();
+  const plane=new THREE.PlaneGeometry(1,1);
+  const shard=new THREE.TetrahedronGeometry(.065,0);
+
+  try {
+   for(const material of [earthbreakDark,earthbreakBlue,earthbreakCyan]){
+    const mesh=new THREE.InstancedMesh(plane,material,1);
+    mesh.frustumCulled=false;
+    warmupGroup.add(mesh);
+   }
+
+   const shardMesh=new THREE.InstancedMesh(shard,earthbreakBlue,1);
+   shardMesh.frustumCulled=false;
+   warmupGroup.add(shardMesh);
+
+   warmupGroup.add(new THREE.Mesh(shard,earthbreakDark));
+   warmupGroup.add(new THREE.Mesh(shard,earthbreakCyan));
+
+   scene.add(warmupGroup);
+   renderer.compile(scene,camera);
+
+   console.info('[Performance] Q shaders prepared');
+  } catch(error){
+   console.warn('[Performance] Q warmup failed',error);
+  } finally {
+   scene.remove(warmupGroup);
+   warmupGroup.traverse(obj=>{
+    if(obj.isInstancedMesh)obj.dispose();
+   });
+   plane.dispose();
+   shard.dispose();
+  }
+ }
+ // ESAT_Q_SHADER_WARMUP_V1_END
+
+// ESAT_PHASE1_WARMUP_V1_START
+{
+ const started=performance.now();
+ const group=new THREE.Group();
+ const plane=new THREE.PlaneGeometry(1,1);
+ const sphere=new THREE.SphereGeometry(1,8,8);
+
+ try {
+  const materials=new Set([
+   p1RavenBodyMaterial,
+   p1RavenGlowMaterial,
+   p1RavenTrailMaterial,
+   sametVolleyMaterial
+  ]);
+
+  shieldWall.traverse(obj=>{
+   if(obj.isMesh && obj.material){
+    for(const mat of [].concat(obj.material)){
+     materials.add(mat);
+    }
+   }
+  });
+
+  for(const fragment of [
+   p1PhoenixSolidFragment,
+   p1PhoenixSolidFragment.replace(
+    'float x=vFireWorld.x*0.85+vFireWorld.z*1.13+uSeed;',
+    'float x=vUv.x*33.0+uSeed;'
+   )
+  ]){
+   const material=new THREE.ShaderMaterial({
+    uniforms:{
+     uTime:{value:0},
+     uSeed:{value:0},
+     uOpacity:{value:0},
+     uCutActive:{value:0},
+     uCutCenter:{value:new THREE.Vector3()},
+     uCutSide:{value:new THREE.Vector3(1,0,0)}
+    },
+    vertexShader:p1PhoenixSolidVertex,
+    fragmentShader:fragment,
+    transparent:true,
+    depthWrite:true,
+    side:THREE.DoubleSide
+   });
+   materials.add(material);
+  }
+
+  for(const material of materials){
+   const mesh=new THREE.Mesh(
+    material===sametVolleyMaterial?sphere:plane,
+    material
+   );
+   mesh.frustumCulled=false;
+   group.add(mesh);
+  }
+
+  scene.add(group);
+  renderer.compile(scene,camera);
+
+  // Retain materials so compiled programs remain cached.
+  scene.userData.phase1WarmupMaterials=materials;
+
+  console.info(
+   '[Performance] Phase 1 warmup: '+
+   (performance.now()-started).toFixed(1)+' ms'
+  );
+
+ }catch(error){
+  console.warn('[Performance] Phase 1 warmup failed',error);
+ }finally{
+  scene.remove(group);
+  plane.dispose();
+  sphere.dispose();
+ }
+}
+// ESAT_PHASE1_WARMUP_V1_END
+
+// ESAT_PHASE1_WARMUP_V2_START
+{
+ const started=performance.now();
+ const group=new THREE.Group();
+ const geometries=new Set();
+ const materials=new Set();
+
+ try {
+  // Esat Ultimate: original visual factory.
+  const orb=createCinematicUltimateOrb();
+
+  orb.traverse(obj=>{
+   if(obj.isMesh||obj.isPoints||obj.isSprite){
+    obj.frustumCulled=false;
+    if(obj.geometry&&!obj.isSprite){
+     geometries.add(obj.geometry);
+    }
+    if(obj.material){
+     materials.add(obj.material);
+    }
+   }
+  });
+
+  group.add(orb);
+
+  // Samet Shockwave.
+  const shellMaterial=new THREE.ShaderMaterial({
+   uniforms:{
+    uTime:{value:0},
+    uOpacity:{value:0},
+    uMode:{value:1}
+   },
+   vertexShader:sametPushShellVertex,
+   fragmentShader:sametPushShellFragment,
+   transparent:true,
+   depthWrite:false,
+   side:THREE.DoubleSide,
+   blending:THREE.AdditiveBlending
+  });
+
+  const groundMaterial=new THREE.ShaderMaterial({
+   uniforms:{
+    uRadius:{value:1},
+    uTime:{value:0},
+    uOpacity:{value:0}
+   },
+   vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+   fragmentShader:sametPushGroundFragment,
+   transparent:true,
+   depthWrite:false,
+   side:THREE.DoubleSide,
+   blending:THREE.AdditiveBlending
+  });
+
+  materials.add(shellMaterial);
+  materials.add(groundMaterial);
+
+  group.add(new THREE.Mesh(
+   sametPushShellGeometry,shellMaterial
+  ));
+
+  group.add(new THREE.Mesh(
+   sametPushGroundGeometry,groundMaterial
+  ));
+
+  // Shockwave particles and Shuriken.
+  const geometry=new THREE.SphereGeometry(1,8,8);
+  geometries.add(geometry);
+
+  for(const material of [
+   sametPushAshMaterial,
+   sametPushEmberMaterial,
+   sametShurikenMetal,
+   sametShurikenEdge,
+   sametShurikenCore
+  ]){
+   group.add(new THREE.Mesh(geometry,material));
+  }
+
+  const edgeGeometry=new THREE.EdgesGeometry(geometry);
+  geometries.add(edgeGeometry);
+
+  const edgeMaterial=new THREE.LineBasicMaterial({
+   color:0xff2b50,
+   transparent:true,
+   opacity:0.85,
+   blending:THREE.AdditiveBlending
+  });
+
+  materials.add(edgeMaterial);
+  group.add(new THREE.LineSegments(
+   edgeGeometry,edgeMaterial
+  ));
+
+  group.traverse(obj=>obj.frustumCulled=false);
+
+  scene.add(group);
+  renderer.compile(scene,camera);
+
+  // Keep shader programs cached.
+  scene.userData.phase1WarmupV2Materials=materials;
+
+  console.info(
+   '[Performance] Phase 1 warmup V2: '+
+   (performance.now()-started).toFixed(1)+' ms'
+  );
+
+ }catch(error){
+  console.warn('[Performance] Phase 1 warmup V2 failed',error);
+ }finally{
+  scene.remove(group);
+  for(const geometry of geometries){
+   geometry.dispose();
+  }
+ }
+}
+// ESAT_PHASE1_WARMUP_V2_END
+
+// ESAT_SHIELD_RENDER_WARMUP_V1_START
+{
+ const started=performance.now();
+ const previousTarget=renderer.getRenderTarget();
+ const previousVisible=shieldWall.visible;
+ const previousScale=shieldPanel.scale.y;
+ const previousIntensity=shieldLight.intensity;
+ const cullingStates=new Map();
+ const target=new THREE.WebGLRenderTarget(64,64);
+
+ try {
+  shieldWall.visible=true;
+  shieldPanel.scale.y=1;
+  shieldLight.intensity=10;
+
+  shieldWall.traverse(obj=>{
+   cullingStates.set(obj,obj.frustumCulled);
+   obj.frustumCulled=false;
+  });
+
+  scene.updateMatrixWorld(true);
+
+  renderer.compile(scene,camera);
+  renderer.setRenderTarget(target);
+  renderer.render(scene,camera);
+
+  console.info(
+   '[Performance] Shield render warmup: '+
+   (performance.now()-started).toFixed(1)+' ms'
+  );
+
+ }catch(error){
+  console.warn('[Performance] Shield warmup failed',error);
+ }finally{
+  renderer.setRenderTarget(previousTarget);
+
+  shieldWall.visible=previousVisible;
+  shieldPanel.scale.y=previousScale;
+  shieldLight.intensity=previousIntensity;
+
+  for(const [obj,value] of cullingStates){
+   obj.frustumCulled=value;
+  }
+
+  target.dispose();
+  scene.updateMatrixWorld(true);
+ }
+}
+// ESAT_SHIELD_RENDER_WARMUP_V1_END
+
+// ESAT_SAMET_ULTIMATE_WARMUP_V1_START
+{
+ const started=performance.now();
+ const previousTarget=renderer.getRenderTarget();
+ const target=new THREE.WebGLRenderTarget(64,64);
+ const group=new THREE.Group();
+ const geometry=new THREE.SphereGeometry(1,64,48);
+
+ const materials=[
+  sametUltimateCoreMat,
+  new THREE.MeshBasicMaterial({
+   color:0xff163f,
+   transparent:true,
+   opacity:0.85,
+   blending:THREE.AdditiveBlending,
+   depthWrite:false
+  }),
+  new THREE.MeshBasicMaterial({
+   color:0xff799d,
+   transparent:true,
+   opacity:0.32,
+   depthWrite:false,
+   depthTest:false,
+   blending:THREE.AdditiveBlending
+  }),
+  new THREE.MeshBasicMaterial({
+   color:0x9b1749,
+   transparent:true,
+   opacity:0.98,
+   depthWrite:false
+  })
+ ];
+
+ try{
+  camera.updateMatrixWorld(true);
+
+  group.position.copy(
+   camera.getWorldPosition(new THREE.Vector3())
+  ).addScaledVector(
+   camera.getWorldDirection(new THREE.Vector3()),5
+  );
+
+  materials.forEach((material,i)=>{
+   const mesh=new THREE.Mesh(geometry,material);
+   mesh.position.x=(i-1.5)*0.45;
+   mesh.scale.setScalar(0.35);
+   mesh.frustumCulled=false;
+   group.add(mesh);
+  });
+
+  scene.add(group);
+  scene.updateMatrixWorld(true);
+
+  renderer.compile(scene,camera);
+  renderer.setRenderTarget(target);
+  renderer.render(scene,camera);
+
+  scene.userData.sametUltimateWarmupMaterials=materials;
+
+  console.info(
+   '[Performance] Samet Ultimate warmup: '+
+   (performance.now()-started).toFixed(1)+' ms'
+  );
+
+ }catch(error){
+  console.warn('[Performance] Ultimate warmup failed',error);
+ }finally{
+  renderer.setRenderTarget(previousTarget);
+  scene.remove(group);
+  geometry.dispose();
+  target.dispose();
+  scene.updateMatrixWorld(true);
+ }
+}
+// ESAT_SAMET_ULTIMATE_WARMUP_V1_END
+
+// ESAT_ULTIMATE_ORBIT_CACHE_V1
+{
+ const points=[];
+ for(let j=0;j<=128;j++){
+  const a=j*Math.PI*2/128;
+  points.push(new THREE.Vector3(
+   Math.cos(a)*1.04,
+   Math.sin(a)*0.83,
+   0
+  ));
+ }
+
+ const curve=new THREE.CatmullRomCurve3(points,true);
+
+ scene.userData.sametUltimateOrbitGeometries=
+  Array.from({length:4},(_,i)=>
+   new THREE.TubeGeometry(
+    curve,128,0.0011+i*0.00035,4,true
+   )
+  );
+
+ console.info('[Performance] Ultimate orbit cache ready');
+}
+
+
+
+
+
+
  ready=true;
  status.textContent='Esat bereit ✓ Idle · WASD: Gehen · Shift + WASD: Rennen';
 }).catch(e=>{
@@ -12748,7 +13285,14 @@ addEventListener('keydown',e=>{
   if(!e.repeat)advanceSametPhase2Dialogue();
   return;
  }
- if(sametPhase2CutsceneActive||sametPhase2BackflipActive){e.preventDefault();return;}
+  // ESAT_BACKFLIP_MOVEMENT_INPUT_V1
+ if(sametPhase2CutsceneActive||sametPhase2BackflipActive){
+  e.preventDefault();
+  if(sametPhase2BackflipActive&&['w','a','s','d','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(key)){
+   keys.add(key);
+  }
+  return;
+ }
  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
  // One jump per physical press: browser key repeat or held Space must not retrigger.
  if(key===' '&&!e.repeat&&!keys.has(' ')&&!earthbreakState)jumpRequested=true;
@@ -14080,10 +14624,29 @@ function canTalkToPhase1FallenSamet(){
   !sametPhase1DeathAction.isRunning()&&!sametPhase1DeathDialogueCompleted&&
   player.position.distanceTo(sametNpc.position)<4.5;
 }
+// ESAT_FINAL_HEAD_INTERACTION_V1
 function canTalkToFallenSamet(){
- return sametFinalUltimateWon&&sametPhase2DeathActive&&sametPhase2DeathAction&&
-  !sametPhase2DeathAction.isRunning()&&!sametFinalDialogueCompleted&&
-  player.position.distanceTo(sametNpc.position)<9;
+ if(!sametFinalUltimateWon||
+    !sametPhase2DeathActive||
+    !sametPhase2DeathAction||
+    sametPhase2DeathAction.isRunning()||
+    sametFinalDialogueCompleted||
+    !sametPhase2DeathModel)return false;
+
+ const model=sametPhase2DeathModel;
+
+ const head=model.getObjectByName('mixamorig:Head')||
+            model.getObjectByName('mixamorigHead')||
+            model.getObjectByName('Head');
+
+ if(!head)return false;
+
+ const headPos=head.getWorldPosition(new THREE.Vector3());
+
+ return Math.hypot(
+  player.position.x-headPos.x,
+  player.position.z-headPos.z
+ )<1.3;
 }
 let dialogueActive=false,dialogueIndex=0,dialogueCameraBlend=0,dialogueTypeTime=0;
 const esatStartupOverlay=document.createElement('div');
@@ -15477,14 +16040,23 @@ if(dialogueIsPhase1Death){
 if(dialogueIsFinal){
   // Cinematic two-character composition: alternate wide, side and overhead angles.
   finalDialogueCameraTime+=dt;
-  const midpoint=player.position.clone().add(sametNpc.position).multiplyScalar(.5);
-  const axis=sametNpc.position.clone().sub(player.position).setY(0);
+
+  // ESAT_FINAL_HEAD_CAMERA_V1
+  const head=sametPhase2DeathModel?.getObjectByName('mixamorig:Head')||
+             sametPhase2DeathModel?.getObjectByName('mixamorigHead')||
+             sametPhase2DeathModel?.getObjectByName('Head');
+
+  const finalHeadPosition=head
+   ? head.getWorldPosition(new THREE.Vector3())
+   : sametNpc.position.clone();
+  const midpoint=player.position.clone().add(finalHeadPosition).multiplyScalar(.5);
+  const axis=finalHeadPosition.clone().sub(player.position).setY(0);
   if(axis.lengthSq()<.01)axis.set(0,0,1);
   axis.normalize();
   const side=new THREE.Vector3(-axis.z,0,axis.x);
   const shotIndex=Math.floor(dialogueIndex/3)%4;
   const orbit=finalDialogueCameraTime*.12;
-  const distance=Math.max(7,player.position.distanceTo(sametNpc.position)*.8+4);
+  const distance=Math.max(7,player.position.distanceTo(finalHeadPosition)*.8+4);
   dialogueCamTarget.copy(midpoint);dialogueCamTarget.y+=shotIndex===2?.7:1.15;
   dialogueCamPos.copy(midpoint);
   if(shotIndex===0)dialogueCamPos.addScaledVector(side,distance).addScaledVector(axis,-distance*.35).add(new THREE.Vector3(0,3.1,0));
@@ -15628,7 +16200,12 @@ document.body.appendChild(fpsDisplay);
 let fpsFrames = 0;
 let fpsLastTime = performance.now();
 
+
+
+
+
 function tick(){
+ 
  updateVolleyExplosions(Math.min(.05,volleyExplosionClock.getDelta()));
  shadowSkullTime.value=performance.now()*.001;
  fpsFrames++;
@@ -15677,7 +16254,7 @@ restoreEsatPhase2Checkpoint();
   const x=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
   const z=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
   const moving=Boolean(x||z);
-  if(moving&&!(sametPhase2Requested&&sametTestMode&&!sametPhase2ApproachFinished)&&!sametPhase2CutsceneActive&&!sametPushKnockback&&!ultimateState&&!(shieldState&&shieldState.elapsed<SHIELD_CAST_SECONDS)&&!earthbreakState){
+  if(moving&&!sametPhase2BackflipActive&&!(sametPhase2Requested&&sametTestMode&&!sametPhase2ApproachFinished)&&!sametPhase2CutsceneActive&&!sametPushKnockback&&!ultimateState&&!(shieldState&&shieldState.elapsed<SHIELD_CAST_SECONDS)&&!earthbreakState){
    forward.set(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
    right.crossVectors(forward,UP).normalize();
    move.copy(forward).multiplyScalar(z).addScaledVector(right,x).normalize();
@@ -15860,6 +16437,8 @@ updatePhase2Rain(dt);
  }
 
  renderer.render(scene,camera);
+
+ 
 }
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 
