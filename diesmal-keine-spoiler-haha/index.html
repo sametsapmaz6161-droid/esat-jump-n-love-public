@@ -16204,6 +16204,138 @@ let fpsLastTime = performance.now();
 
 
 
+// ESAT_GRAPHICS_MENU_V1_START
+const graphicsDefaults={
+ resolution:Math.round(renderer.getPixelRatio()*100/Math.min(devicePixelRatio,1.8)),
+ shadows:renderer.shadowMap.enabled,
+ background:cosmicDome.visible,
+ lights:!ULTRA_GRAPHICS
+};
+
+let graphicsSettings={...graphicsDefaults};
+try{
+ Object.assign(graphicsSettings,JSON.parse(localStorage.getItem('esat_graphics_v1')||'{}'));
+}catch(e){}
+
+const graphicsButton=document.createElement('button');
+graphicsButton.textContent='\u2699';
+graphicsButton.title='Grafikeinstellungen';
+graphicsButton.style.cssText=`
+ position:fixed;top:15px;right:15px;z-index:9000;
+ width:44px;height:44px;border:1px solid #b69a70;
+ border-radius:8px;background:#17131e;color:#dbc29b;
+ font-size:27px;cursor:pointer;
+`;
+document.body.appendChild(graphicsButton);
+
+const graphicsMenu=document.createElement('div');
+graphicsMenu.style.cssText=`
+ display:none;position:fixed;top:70px;right:15px;
+ width:300px;max-width:85vw;z-index:9001;
+ padding:22px;background:rgba(20,16,27,.97);
+ color:#e7dfd4;border:1px solid #b69a70;
+ border-radius:12px;font:14px Arial,sans-serif;
+ box-shadow:0 10px 40px #0009;
+`;
+
+graphicsMenu.innerHTML=`
+ <h2 style="margin:0 0 20px;color:#dbc29b">
+ Grafikeinstellungen
+ </h2>
+ <label>Renderauflösung: <b id="gfxValue"></b></label>
+ <input id="gfxResolution" type="range"
+ min="30" max="100" step="5"
+ style="width:100%;margin:12px 0;accent-color:#b69a70">
+ <label style="display:block;margin:15px 0">
+ <input id="gfxShadows" type="checkbox"> Schatten
+ </label>
+ <label style="display:block;margin:15px 0">
+ <input id="gfxBackground" type="checkbox"> Kosmischer Hintergrund
+ </label>
+ <label style="display:block;margin:15px 0">
+ <input id="gfxLights" type="checkbox"> Dekorative Beleuchtung
+ </label>
+ <button id="gfxReset" style="padding:9px;cursor:pointer">
+ Zurücksetzen
+ </button>
+ <button id="gfxClose" style="padding:9px;cursor:pointer">
+ Schließen
+ </button>
+`;
+
+document.body.appendChild(graphicsMenu);
+
+function applyGraphicsSettings(){
+ renderer.setPixelRatio(
+  Math.min(devicePixelRatio,1.8)*graphicsSettings.resolution/100
+ );
+ renderer.shadowMap.enabled=graphicsSettings.shadows;
+ cosmicDome.visible=graphicsSettings.background;
+
+ for(const lamp of rimLights){
+  lamp.visible=graphicsSettings.lights;
+ }
+ altarGlow.visible=graphicsSettings.lights;
+
+ try{
+  localStorage.setItem('esat_graphics_v1',JSON.stringify(graphicsSettings));
+ }catch(e){}
+}
+
+function syncGraphicsMenu(){
+ graphicsMenu.querySelector('#gfxResolution').value=graphicsSettings.resolution;
+ graphicsMenu.querySelector('#gfxValue').textContent=graphicsSettings.resolution+'%';
+ graphicsMenu.querySelector('#gfxShadows').checked=graphicsSettings.shadows;
+ graphicsMenu.querySelector('#gfxBackground').checked=graphicsSettings.background;
+ graphicsMenu.querySelector('#gfxLights').checked=graphicsSettings.lights;
+}
+
+graphicsButton.addEventListener('click',()=>{
+ if(document.pointerLockElement)document.exitPointerLock();
+ graphicsMenu.style.display=graphicsMenu.style.display==='none'?'block':'none';
+ keys.clear();
+});
+
+graphicsMenu.querySelector('#gfxResolution').addEventListener('input',e=>{
+ graphicsSettings.resolution=Number(e.target.value);
+ syncGraphicsMenu();
+ applyGraphicsSettings();
+});
+
+for(const [id,key] of [
+ ['gfxShadows','shadows'],
+ ['gfxBackground','background'],
+ ['gfxLights','lights']
+]){
+ graphicsMenu.querySelector('#'+id).addEventListener('change',e=>{
+  graphicsSettings[key]=e.target.checked;
+  applyGraphicsSettings();
+ });
+}
+
+graphicsMenu.querySelector('#gfxReset').onclick=()=>{
+ graphicsSettings={...graphicsDefaults};
+ syncGraphicsMenu();
+ applyGraphicsSettings();
+};
+
+graphicsMenu.querySelector('#gfxClose').onclick=()=>{
+ graphicsMenu.style.display='none';
+ keys.clear();
+};
+
+for(const type of ['keydown','keyup','mousedown','mouseup','pointerdown','pointerup']){
+ window.addEventListener(type,e=>{
+  if(graphicsMenu.contains(e.target)||graphicsButton.contains(e.target)){
+   e.stopImmediatePropagation();
+  }
+ },true);
+}
+
+syncGraphicsMenu();
+applyGraphicsSettings();
+// ESAT_GRAPHICS_MENU_V1_END
+
 function tick(){
  
  updateVolleyExplosions(Math.min(.05,volleyExplosionClock.getDelta()));
